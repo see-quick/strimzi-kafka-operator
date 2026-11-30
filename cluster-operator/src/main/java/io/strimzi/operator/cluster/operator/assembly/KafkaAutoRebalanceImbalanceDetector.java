@@ -13,7 +13,6 @@ import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceList;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceState;
 import io.strimzi.operator.cluster.model.CruiseControl;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.KafkaClusterSecurityContext;
-import io.strimzi.operator.cluster.model.clustersecurity.kafka.TlsEncryptionConfiguration;
 import io.strimzi.operator.cluster.model.cruisecontrol.CruiseControlConfiguration;
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
 import io.strimzi.operator.cluster.operator.resource.cruisecontrol.CruiseControlApi;
@@ -75,8 +74,8 @@ public class KafkaAutoRebalanceImbalanceDetector {
      * Creates an instance of the Cruise Control API client.
      * Overriding this method can be used in tests to inject a mock client.
      *
-     * @param ccSecret          Cruise Control secret
-     * @param ccApiSecret       Cruise Control API secret
+     * @param ccSecret          Cruise Control secret (null when API SSL is not enabled)
+     * @param ccApiSecret       Cruise Control API secret (null when API authentication is not enabled)
      * @param apiAuthEnabled    Whether API authentication is enabled
      * @param apiSslEnabled     Whether API SSL is enabled
      *
@@ -138,30 +137,35 @@ public class KafkaAutoRebalanceImbalanceDetector {
      * @return CompletionStage with GoalViolationInfo if violations detected, null otherwise
      */
     public CompletionStage<GoalViolationInfo> checkForGoalViolations() {
-        CompletableFuture<Secret> ccSecretFuture = secretOperator.getAsync(reconciliation.namespace(), CruiseControlResources.secretName(reconciliation.name())).toCompletableFuture();
-        CompletableFuture<Secret> ccApiSecretFuture = secretOperator.getAsync(reconciliation.namespace(), CruiseControlResources.apiSecretName(reconciliation.name())).toCompletableFuture();
+        boolean apiSslEnabled = KafkaClusterSecurityContext.fromCrd(kafkaCr, null).usesTlsEncryption();
+        Map<String, Object> ccConfigMap = kafkaCr.getSpec().getCruiseControl().getConfig();
+        boolean apiAuthEnabled = new CruiseControlConfiguration(
+                reconciliation,
+                ccConfigMap != null ? ccConfigMap.entrySet() : Map.<String, Object>of().entrySet(),
+                Map.of()).isApiAuthEnabled();
+
+        // The Cruise Control certificate Secret is needed only to trust the Cruise Control API when TLS encryption is used
+        CompletableFuture<Secret> ccSecretFuture = apiSslEnabled
+                ? secretOperator.getAsync(reconciliation.namespace(), CruiseControlResources.secretName(reconciliation.name())).toCompletableFuture()
+                : CompletableFuture.completedFuture(null);
+        // The Cruise Control API Secret is needed only to authenticate against the Cruise Control API when API authentication is enabled
+        CompletableFuture<Secret> ccApiSecretFuture = apiAuthEnabled
+                ? secretOperator.getAsync(reconciliation.namespace(), CruiseControlResources.apiSecretName(reconciliation.name())).toCompletableFuture()
+                : CompletableFuture.completedFuture(null);
 
         return CompletableFuture.allOf(ccSecretFuture, ccApiSecretFuture)
                 .thenCompose(ignored -> {
                     Secret ccSecret = ccSecretFuture.join();
                     Secret ccApiSecret = ccApiSecretFuture.join();
 
-                    if (ccSecret == null) {
+                    if (apiSslEnabled && ccSecret == null) {
                         LOGGER.warnCr(reconciliation, "Cruise Control secret not found: Skipping goal violation detection this reconciliation");
                         return CompletableFuture.completedFuture(null);
                     }
-                    if (ccApiSecret == null) {
+                    if (apiAuthEnabled && ccApiSecret == null) {
                         LOGGER.warnCr(reconciliation, "Cruise Control API secret not found: Skipping goal violation detection this reconciliation");
                         return CompletableFuture.completedFuture(null);
                     }
-
-                    Map<String, Object> ccConfigMap = kafkaCr.getSpec().getCruiseControl().getConfig();
-                    CruiseControlConfiguration ccConfig = new CruiseControlConfiguration(
-                            reconciliation,
-                            ccConfigMap != null ? ccConfigMap.entrySet() : Map.<String, Object>of().entrySet(),
-                            Map.of());
-                    boolean apiAuthEnabled = ccConfig.isApiAuthEnabled();
-                    boolean apiSslEnabled = KafkaClusterSecurityContext.fromCrd(kafkaCr, null).encryption() instanceof TlsEncryptionConfiguration;
 
                     CruiseControlApi ccApi = cruiseControlClientProvider(ccSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled);
 

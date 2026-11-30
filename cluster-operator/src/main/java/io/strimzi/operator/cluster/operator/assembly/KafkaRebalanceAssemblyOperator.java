@@ -33,7 +33,6 @@ import io.strimzi.operator.cluster.model.CruiseControl;
 import io.strimzi.operator.cluster.model.ModelUtils;
 import io.strimzi.operator.cluster.model.NoSuchResourceException;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.KafkaClusterSecurityContext;
-import io.strimzi.operator.cluster.model.clustersecurity.kafka.TlsEncryptionConfiguration;
 import io.strimzi.operator.cluster.model.cruisecontrol.CruiseControlConfiguration;
 import io.strimzi.operator.cluster.operator.VertxUtil;
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
@@ -207,8 +206,8 @@ public class KafkaRebalanceAssemblyOperator
     /**
      * Provides an implementation of the Cruise Control API client
      *
-     * @param clusterCaCertSecret Cluster CA certificate Secret, used to trust the Cruise Control TLS server
-     * @param ccApiSecret Cruise Control API secret
+     * @param clusterCaCertSecret Cluster CA certificate Secret, used to trust the Cruise Control TLS server (null when SSL is not enabled)
+     * @param ccApiSecret Cruise Control API secret (null when API authentication is not enabled)
      * @param apiAuthEnabled if enabled, configures auth
      * @param apiSslEnabled if enabled, configures SSL
      * @return Cruise Control API client instance
@@ -1216,28 +1215,36 @@ public class KafkaRebalanceAssemblyOperator
                         resourcePatchFuture = Future.succeededFuture();
                     }
 
+                    // Only the encryption configuration is used here, so we do not need the OIDC discovery information (used only for the service-account authentication configuration)
+                    boolean usesTlsEncryption = KafkaClusterSecurityContext.fromCrd(kafka, null).usesTlsEncryption();
+                    boolean apiAuthEnabled = new CruiseControlConfiguration(reconciliation, kafka.getSpec().getCruiseControl().getConfig().entrySet(), Map.of()).isApiAuthEnabled();
+
                     String clusterCaCertSecretName = KafkaResources.clusterCaCertificateSecretName(clusterName);
                     String ccApiSecretName =  CruiseControlResources.apiSecretName(clusterName);
 
-                    Future<Secret> clusterCaCertSecretFuture = VertxUtil.toFuture(secretOperations.getAsync(clusterNamespace, clusterCaCertSecretName));
-                    Future<Secret> ccApiSecretFuture = VertxUtil.toFuture(secretOperations.getAsync(clusterNamespace, ccApiSecretName));
+                    // The Cluster CA certificate is needed only to trust the Cruise Control API when TLS encryption is used
+                    Future<Secret> clusterCaCertSecretFuture = usesTlsEncryption
+                            ? VertxUtil.toFuture(secretOperations.getAsync(clusterNamespace, clusterCaCertSecretName))
+                            : Future.succeededFuture();
+                    // The Cruise Control API Secret is needed only to authenticate against the Cruise Control API when API authentication is enabled
+                    Future<Secret> ccApiSecretFuture = apiAuthEnabled
+                            ? VertxUtil.toFuture(secretOperations.getAsync(clusterNamespace, ccApiSecretName))
+                            : Future.succeededFuture();
 
                     return Future.join(resourcePatchFuture, clusterCaCertSecretFuture, ccApiSecretFuture)
                             .compose(compositeFuture -> {
                                 Secret clusterCaCertSecret = compositeFuture.resultAt(1);
-                                if (clusterCaCertSecret == null) {
+                                if (usesTlsEncryption && clusterCaCertSecret == null) {
                                     return Future.failedFuture(ReconcilerUtils.missingSecretException(clusterNamespace, clusterCaCertSecretName));
                                 }
 
                                 Secret ccApiSecret = compositeFuture.resultAt(2);
-                                if (ccApiSecret == null) {
+                                if (apiAuthEnabled && ccApiSecret == null) {
                                     return Future.failedFuture(ReconcilerUtils.missingSecretException(clusterNamespace, ccApiSecretName));
                                 }
 
                                 CruiseControlConfiguration ccConfig = new CruiseControlConfiguration(reconciliation, kafka.getSpec().getCruiseControl().getConfig().entrySet(), Map.of());
-                                // Only the encryption configuration is used here, so we do not need the OIDC discovery information (used only for the service-account authentication configuration)
-                                KafkaClusterSecurityContext securityContext = KafkaClusterSecurityContext.fromCrd(kafka, null);
-                                CruiseControlApi apiClient = cruiseControlClientProvider(clusterCaCertSecret, ccApiSecret, ccConfig.isApiAuthEnabled(), securityContext.encryption() instanceof TlsEncryptionConfiguration);
+                                CruiseControlApi apiClient = cruiseControlClientProvider(clusterCaCertSecret, ccApiSecret, ccConfig.isApiAuthEnabled(), usesTlsEncryption);
 
                                 // get latest KafkaRebalance state as it may have changed (see the patching above with "refresh" annotation)
                                 return VertxUtil.toFuture(kafkaRebalanceOperator.getAsync(kafkaRebalance.getMetadata().getNamespace(), kafkaRebalance.getMetadata().getName()))

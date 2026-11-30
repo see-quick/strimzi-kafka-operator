@@ -42,7 +42,6 @@ import io.strimzi.operator.cluster.ClusterOperatorConfig;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.KafkaClusterSecurityContext;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.MtlsAuthenticationConfiguration;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.ServiceAccountAuthenticationConfiguration;
-import io.strimzi.operator.cluster.model.clustersecurity.kafka.TlsEncryptionConfiguration;
 import io.strimzi.operator.cluster.model.cruisecontrol.CapacityConfiguration;
 import io.strimzi.operator.cluster.model.cruisecontrol.CruiseControlConfiguration;
 import io.strimzi.operator.cluster.model.cruisecontrol.HashLoginServiceApiCredentials;
@@ -336,23 +335,23 @@ public class CruiseControl extends AbstractModel implements SupportsMetrics, Sup
         return portList;
     }
 
-    protected List<Volume> getVolumes(boolean isOpenShift) {
+    protected List<Volume> getVolumes() {
         List<Volume> volumes = new ArrayList<>();
         volumes.add(VolumeUtils.createTempDirVolume(templatePod));
 
-        if (securityContext.encryption() instanceof TlsEncryptionConfiguration) {
+        if (securityContext.usesTlsEncryption()) {
             // The CA certificate is used for encryption of Kafka client.
             // The CC certificate is needed for encryption of the HTTP server.
             // So we need both volumes regardless whether mTLS is enabled or not.
-            volumes.add(VolumeUtils.createSecretVolume(TLS_CC_CERTS_VOLUME_NAME, CruiseControlResources.secretName(cluster), isOpenShift));
-            volumes.add(VolumeUtils.createSecretVolume(TLS_CA_CERTS_VOLUME_NAME, KafkaResources.clusterCaCertificateSecretName(cluster), isOpenShift));
+            volumes.add(VolumeUtils.createSecretVolume(TLS_CC_CERTS_VOLUME_NAME, CruiseControlResources.secretName(cluster)));
+            volumes.add(VolumeUtils.createSecretVolume(TLS_CA_CERTS_VOLUME_NAME, KafkaResources.clusterCaCertificateSecretName(cluster)));
         }
 
         if (securityContext.authentication() instanceof ServiceAccountAuthenticationConfiguration saAuthentication)   {
             volumes.add(VolumeUtils.createStrimziAuthenticationTokenProjection(saAuthentication.audience(), saAuthentication.expirationSeconds()));
         }
 
-        volumes.add(VolumeUtils.createSecretVolume(API_AUTH_CONFIG_VOLUME_NAME, CruiseControlResources.apiSecretName(cluster), isOpenShift));
+        volumes.add(VolumeUtils.createSecretVolume(API_AUTH_CONFIG_VOLUME_NAME, CruiseControlResources.apiSecretName(cluster)));
         volumes.add(VolumeUtils.createConfigMapVolume(CONFIG_VOLUME_NAME, CruiseControlResources.configMapName(cluster)));
 
         TemplateUtils.addAdditionalVolumes(templatePod, volumes);
@@ -364,7 +363,7 @@ public class CruiseControl extends AbstractModel implements SupportsMetrics, Sup
         List<VolumeMount> volumeMounts = new ArrayList<>();
         volumeMounts.add(VolumeUtils.createTempDirVolumeMount());
 
-        if (securityContext.encryption() instanceof TlsEncryptionConfiguration) {
+        if (securityContext.usesTlsEncryption()) {
             // The CA certificate is used for encryption of Kafka client.
             // The CC certificate is needed for encryption of the HTTP server.
             // So we need both volume mounts regardless whether mTLS is enabled or not.
@@ -388,13 +387,12 @@ public class CruiseControl extends AbstractModel implements SupportsMetrics, Sup
      * Generates Kubernetes Deployment for Cruise Control
      *
      * @param annotations       Map with annotations
-     * @param isOpenShift       Flag indicating if we are on OpenShift or not
      * @param imagePullPolicy   Image pull policy
      * @param imagePullSecrets  Image pull secrets
      *
      * @return  Cruise Control Kubernetes Deployment
      */
-    public Deployment generateDeployment(Map<String, String> annotations, boolean isOpenShift, ImagePullPolicy imagePullPolicy, List<LocalObjectReference> imagePullSecrets) {
+    public Deployment generateDeployment(Map<String, String> annotations, ImagePullPolicy imagePullPolicy, List<LocalObjectReference> imagePullSecrets) {
         PodSecurityProviderContext podSecurityProviderContext = new PodSecurityProviderContextImpl(templatePod);
 
         return WorkloadUtils.createDeployment(
@@ -415,7 +413,7 @@ public class CruiseControl extends AbstractModel implements SupportsMetrics, Sup
                         templatePod != null ? templatePod.getAffinity() : null,
                         null,
                         List.of(createContainer(imagePullPolicy)),
-                        getVolumes(isOpenShift),
+                        getVolumes(),
                         imagePullSecrets,
                         securityProvider.cruiseControlPodSecurityContext(podSecurityProviderContext),
                         securityProvider.cruiseControlHostUsers(podSecurityProviderContext))
@@ -445,7 +443,7 @@ public class CruiseControl extends AbstractModel implements SupportsMetrics, Sup
         varList.add(ContainerUtils.createEnvVar(ENV_VAR_STRIMZI_KAFKA_BOOTSTRAP_SERVERS, KafkaResources.bootstrapServiceName(cluster) + ":" + KafkaCluster.REPLICATION_PORT));
         varList.add(ContainerUtils.createEnvVar(ENV_VAR_STRIMZI_KAFKA_GC_LOG_ENABLED, String.valueOf(gcLoggingEnabled)));
 
-        varList.add(ContainerUtils.createEnvVar(ENV_VAR_TLS_ENABLED, String.valueOf(securityContext.encryption() instanceof TlsEncryptionConfiguration)));
+        varList.add(ContainerUtils.createEnvVar(ENV_VAR_TLS_ENABLED, String.valueOf(securityContext.usesTlsEncryption())));
         varList.add(ContainerUtils.createEnvVar(ENV_VAR_MTLS_ENABLED, String.valueOf(securityContext.authentication() instanceof MtlsAuthenticationConfiguration)));
         varList.add(ContainerUtils.createEnvVar(ENV_VAR_SA_AUTH_ENABLED, String.valueOf(securityContext.authentication() instanceof ServiceAccountAuthenticationConfiguration)));
         varList.add(ContainerUtils.createEnvVar(ENV_VAR_API_AUTH_ENABLED, String.valueOf(configuration.isApiAuthEnabled())));
