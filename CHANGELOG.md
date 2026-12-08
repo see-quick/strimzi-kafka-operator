@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 1.5.0
+
+* _Nothing here yet, but we will surely develop something new pretty soon_ 😉
+
+### Major changes, deprecations, and removals
+
+* n/a
+
 ## 1.4.0
 
 * Add support for Kafka 4.3.2 and 4.4.0
@@ -8,15 +16,24 @@
 * Use ubi9-micro as a base image for operators, kafka-based, and maven-builder images.
 * Strimzi Drain Cleaner updated to 1.8.0 (included in the Strimzi installation files)
 * Add support for Strimzi-native configurable RSA key sizes
+* Added `spec.extraMetrics` to the `Kafka` custom resource to configure the Extra Metrics component, a JVM-based consumer lag exporter (based on [Sova](https://github.com/strimzi/sova)) that replaces the deprecated `spec.kafkaExporter`.
+  It exposes the same metric names as Kafka Exporter, so existing Prometheus alerting rules and Grafana dashboards work unchanged after migration.
+  The new `STRIMZI_DEFAULT_EXTRA_METRICS_IMAGE` environment variable in the Cluster Operator controls the default Extra Metrics container image.
 * Strimzi Access Operator updated to 0.4.0 - included in Strimzi installation files, examples, and documentation
 * Use Java 25 as the runtime for all containers (leaving the language level at Java 21) for supporting Post-Quantum Hybrid Key Exchange
 * Add support for running an automatic rebalancing when a goal violation is detected by Cruise Control
 * Add new metric `strimzi_reconciliations_in_progress_start_time_seconds` to the Cluster, Topic, and User Operators with the start time of currently running reconciliations to help detect stuck reconciliations
 * Update Strimzi metrics-reporter to 0.5.0
+* Update HTTP bridge to 1.3.0
 
 ### Major changes, deprecations, and removals
 
 * Delegation token options (`delegation.token.` prefix) are now forbidden in the Kafka broker configuration, because Strimzi does not support delegation tokens and these options did never work properly.
+* **`spec.kafkaExporter` is deprecated.** Use `spec.extraMetrics` instead.
+  Migrate by moving your `kafkaExporter` fields to `extraMetrics` using the field mapping described in the documentation.
+  Note that the regular expressions for topics and consumer groups now have to match the whole name, not just a part of it.
+  For example, `topicRegex: orders` matched topics `orders` and `orders-eu` in Kafka Exporter, but matches only the topic `orders` in Extra Metrics.
+  To keep matching both topics, use `topicRegex: orders.*`.
 * The Prometheus JMX Exporter configuration from the metrics `ConfigMap` is now parsed as YAML 1.2 (using the Core schema) instead of YAML 1.1.
   Unquoted `yes`, `no`, `on`, and `off` values are not converted to booleans anymore and are passed to the JMX Exporter as strings.
   The JMX Exporter fails to start when these values are used for boolean options such as `lowercaseOutputName`, which prevents the container from starting.
@@ -28,6 +45,10 @@
   Changing this field will result in rolling update of the cluster.
 * Starting with the 1.6.0 release, Strimzi will allow only TLS 1.3 connections between Apache Kafka and its clients by default. 
   If needed, support for older TLS versions can be enabled manually.
+* Starting with the 1.5.0 release, the `STRIMZI_PKCS12_KEYSTORE_GENERATION` environment variable in the Cluster Operator and User Operator will be set to `false` by default.
+  PKCS12 keystores and their passwords will no longer be generated in the CA and `KafkaUser` Secrets unless this environment variable is explicitly set to `true`.
+  The environment variable and the support for generating PKCS12 keystores will be removed completely in the 1.8.0 release.
+  Make sure your applications use the PEM format certificates instead.
 
 ## 1.3.0
 
