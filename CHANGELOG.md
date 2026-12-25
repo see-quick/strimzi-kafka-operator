@@ -2,13 +2,14 @@
 
 ## 1.5.0
 
-* _Nothing here yet, but we will surely develop something new pretty soon_ 😉
+* Better sanitize the configuration options passed by users before they make it into the properties files (for example, new line characters in configuration keys and values)
 
 ### Major changes, deprecations, and removals
 
 * n/a
 
 ## 1.4.0
+
 
 * Add support for Kafka 4.3.2 and 4.4.0
 * Remove support for Kafka 4.2.x
@@ -21,10 +22,13 @@
   The new `STRIMZI_DEFAULT_EXTRA_METRICS_IMAGE` environment variable in the Cluster Operator controls the default Extra Metrics container image.
 * Strimzi Access Operator updated to 0.4.0 - included in Strimzi installation files, examples, and documentation
 * Use Java 25 as the runtime for all containers (leaving the language level at Java 21) for supporting Post-Quantum Hybrid Key Exchange
-* Add support for running an automatic rebalancing when a goal violation is detected by Cruise Control
+* (Early Access) Add support for running an automatic rebalancing when a goal violation is detected by Cruise Control
+  While the automatic rebalancing on goal violation feature is in Early Access it is not recommended for use in production.
 * Add new metric `strimzi_reconciliations_in_progress_start_time_seconds` to the Cluster, Topic, and User Operators with the start time of currently running reconciliations to help detect stuck reconciliations
 * Update Strimzi metrics-reporter to 0.5.0
-* Update HTTP bridge to 1.3.0
+* Update HTTP bridge to 1.3.0 (addresses [GHSA-g27x-chq5-27gf](https://github.com/strimzi/strimzi-kafka-bridge/security/advisories/GHSA-g27x-chq5-27gf) and [GHSA-p9pv-x3wv-xj3r](https://github.com/strimzi/strimzi-kafka-bridge/security/advisories/GHSA-p9pv-x3wv-xj3r) )
+* Fix sensitive information exposed in Cruise Control integration / `HashLoginServiceApiCredentials` class ([GHSA-mh47-7843-39r6](https://github.com/strimzi/strimzi-kafka-operator/security/advisories/GHSA-mh47-7843-39r6))
+* Fix cross-namespace Connect REST API access ([GHSA-97gx-2h3j-xxp4](https://github.com/strimzi/strimzi-kafka-operator/security/advisories/GHSA-97gx-2h3j-xxp4))
 
 ### Major changes, deprecations, and removals
 

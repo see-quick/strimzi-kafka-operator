@@ -1836,9 +1836,6 @@ Used in: xref:type-KafkaSpec-{context}[`KafkaSpec`]
 [id='type-KafkaExporterTemplate-{context}']
 = `KafkaExporterTemplate` schema reference
 
-*The type `KafkaExporterTemplate` has been deprecated.*
-Please use xref:type-ExtraMetricsTemplate-{context}[`ExtraMetricsTemplate`] instead.
-
 Used in: xref:type-KafkaExporterSpec-{context}[`KafkaExporterSpec`]
 
 
@@ -1921,10 +1918,16 @@ Used in: xref:type-KafkaSpec-{context}[`KafkaSpec`]
 Used in: xref:type-ExtraMetricsSpec-{context}[`ExtraMetricsSpec`]
 
 
-[cols="2,2,3a",options="header"]
-|====
-|Property |Property type |Description
-|====
+This type has no properties. Specify it as an empty object (`{}`).
+
+For example:
+
+[source,yaml]
+----
+# ...
+prometheusEndpoint: {}
+# ...
+----
 
 [id='type-ExtraMetricsTemplate-{context}']
 = `ExtraMetricsTemplate` schema reference
